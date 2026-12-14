@@ -1,0 +1,36 @@
+name: Collect DART IPO
+on:
+  workflow_dispatch:
+    inputs:
+      stock:
+        description: Six-digit stock code
+        default: '226330'
+        required: true
+      year:
+        description: Filing year
+        default: '2019'
+        required: true
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests beautifulsoup4 lxml openpyxl
+      - name: Collect filings
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          STOCK: ${{ inputs.stock }}
+          YEAR: ${{ inputs.year }}
+        run: python scripts/collect_ipo.py --stock "$STOCK" --year "$YEAR"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dart-ipo
+          path: output/
+          if-no-files-found: warn

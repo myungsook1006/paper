@@ -57,11 +57,18 @@ while True:
 selected=[r for r in reports if any(t in r["report_nm"] for t in ("투자설명서","증권발행실적보고서"))]
 selected.sort(key=lambda r:r["rcept_no"])
 fields=["기업명","종목코드","연도","보고서","공시일","접수번호","출처","원문파일","항목","제목","표번호","행","열","원문","수치","단위","검증상태"]
-records=[]; manifest=[]
+records=[]; manifest=[]; failures=[]
 for r in selected:
     no=r["rcept_no"]; url="https://dart.fss.or.kr/dsaf001/main.do?rcpNo="+no
     manifest.append([name,r["report_nm"],r["rcept_dt"],no,url])
-    for n,content in unzip(get("document.xml",rcept_no=no)).items():
+    print("Downloading", no, r["report_nm"], flush=True)
+    try:
+        documents=unzip(get("document.xml",rcept_no=no))
+    except RuntimeError as exc:
+        failures.append([name,r["report_nm"],r["rcept_dt"],no,url,str(exc)])
+        print("Skipped",no,str(exc),flush=True)
+        continue
+    for n,content in documents.items():
         filename=no+"_"+Path(n).name; (raw/filename).write_bytes(content)
         soup=BeautifulSoup(content,"xml")
         for report,topic,aliases in TOPICS:
@@ -101,6 +108,10 @@ for _,topic,_ in TOPICS:
         if row[8]==topic: sh.append(row)
 sh=wb.create_sheet("공시목록"); sh.append(["기업명","보고서","공시일","접수번호","출처"])
 for row in manifest: sh.append(row)
+sh=wb.create_sheet("다운로드실패"); sh.append(["기업명","보고서","공시일","접수번호","출처","오류"])
+for row in failures: sh.append(row)
+with (out/"download_failures.csv").open("w",encoding="utf-8-sig",newline="") as f:
+    w=csv.writer(f); w.writerow(["기업명","보고서","공시일","접수번호","출처","오류"]); w.writerows(failures)
 sh=wb.create_sheet("검증현황"); sh.append(["항목","후보 셀 수","상태"])
 for _,topic,_ in TOPICS:
     count=sum(r[8]==topic for r in records)
@@ -112,4 +123,5 @@ for sh in wb:
         sh.column_dimensions[get_column_letter(col[0].column)].width=min(65,max(13,max(len(str(c.value or "")) for c in col)+2))
 wb.save(out/"ipo.xlsx")
 print("Reports:",len(selected),"Candidate cells:",len(records))
-if not selected: raise SystemExit("No target reports")
+if not selected or len(failures)==len(selected): raise SystemExit("No target report downloaded")
+print("Download failures:",len(failures))
